@@ -3,7 +3,7 @@
   ansible.builtin.apt:
     name:
       - cifs-utils
-      - chromium-browser
+      - "{{ frame_chromium_package | default('chromium' if frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce' else 'chromium-browser') }}"
       - curl
       - nodejs
       - npm
@@ -13,3 +13,18 @@
       - xdotool
     state: present
     update_cache: true
+
+- name: Install laptop desktop control tools
+  ansible.builtin.apt:
+    name:
+      - xfconf
+      - xfce4-power-manager
+      - x11-xserver-utils
+    state: present
+  when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'
+
+- name: Verify backend Node runtime
+  ansible.builtin.command:
+    argv: [node, -e, "if (Number(process.versions.node.split('.')[0]) < 20) process.exit(1)"]
+  changed_when: false
+  when: not ansible_check_mode

@@ -1,0 +1,54 @@
+---
+- name: Validate kiosk platform
+  ansible.builtin.assert:
+    that:
+      - frame_kiosk_platform | default('raspberry_pi') in ['raspberry_pi', 'debian_xfce']
+      - ansible_facts.os_family == 'Debian'
+      - frame_target_host is not defined or inventory_hostname == frame_target_host
+    fail_msg: Select a supported Debian-family kiosk platform and limit host-specific settings to their intended inventory host.
+
+- name: Require private NAS credentials before changing the host
+  ansible.builtin.assert:
+    that:
+      - frame_smb_username is string
+      - frame_smb_username | length > 0
+      - frame_smb_username != 'CHANGE_ME'
+      - frame_smb_password is string
+      - frame_smb_password | length > 0
+      - frame_smb_password != 'CHANGE_ME'
+  no_log: true
+
+- name: Read laptop display manager
+  ansible.builtin.slurp:
+    src: /etc/X11/default-display-manager
+  register: frame_display_manager
+  when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'
+
+- name: Check installed Xfce session
+  ansible.builtin.stat:
+    path: /usr/share/xsessions/xfce.desktop
+  register: frame_xfce_session
+  when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'
+
+- name: Require the installed laptop desktop before provisioning
+  ansible.builtin.assert:
+    that:
+      - frame_xfce_session.stat.exists
+      - (frame_display_manager.content | b64decode | trim) == '/usr/sbin/lightdm'
+      - frame_desktop_user | default(ansible_user) is match('^[a-z_][a-z0-9_-]*$')
+      - frame_external_display_output | default('auto') is match('^(auto|[A-Za-z0-9][A-Za-z0-9_.-]*)$')
+    fail_msg: The debian_xfce profile requires an installed Xfce/LightDM desktop and valid desktop user/display settings.
+  when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'
+
+- name: Set requested frame hostname
+  ansible.builtin.hostname:
+    name: "{{ frame_device_name }}"
+    use: systemd
+  when: frame_manage_hostname | default(false) | bool
+
+- name: Resolve requested frame hostname locally
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ frame_device_name }}"
+  when: frame_manage_hostname | default(false) | bool

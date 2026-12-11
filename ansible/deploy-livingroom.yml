@@ -1,0 +1,7 @@
+---
+# Fresh laptop provisioning only; the office host is outside this play's target.
+- name: Provision the living-room laptop frame
+  hosts: piframe-livingroom
+  become: true
+  roles:
+    - pi_picture_kiosk

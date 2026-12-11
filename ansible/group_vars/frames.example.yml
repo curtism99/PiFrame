@@ -8,6 +8,13 @@ frame_app_dir: "/opt/pi-picture-kiosk"
 frame_config_dir: "/etc/pi-picture-kiosk"
 frame_state_dir: "/var/lib/pi-picture-kiosk"
 frame_kiosk_user: "piframe"
+# Use debian_xfce for an installed Debian Xfce/LightDM laptop.
+frame_kiosk_platform: raspberry_pi
+frame_manage_hostname: false
+# Optional package override; debian_xfce selects Debian's chromium automatically.
+# frame_chromium_package: chromium
+frame_external_display_only: false
+frame_external_display_output: auto
 # Desktop login user that owns Chromium autostart. Defaults to ansible_user in the role.
 # Set this only if the Pi desktop logs in as a different user than SSH.
 # frame_desktop_user: "curtis"

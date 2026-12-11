@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Run as the desktop user inside the existing Xfce/X11 session, never via sudo.
+set -euo pipefail
+
+if [[ -z "${DISPLAY:-}" ]]; then
+  echo "Xfce kiosk setup needs an active X11 display"
+  exit 1
+fi
+
+set_property() {
+  local channel="$1" property="$2" type="$3" value="$4"
+  if xfconf-query -c "$channel" -p "$property" >/dev/null 2>&1; then
+    xfconf-query -c "$channel" -p "$property" -s "$value"
+  else
+    xfconf-query -c "$channel" -p "$property" -n -t "$type" -s "$value"
+  fi
+}
+
+# Delegate lid policy to logind, whose managed AC/docked overrides keep us awake.
+# Keep existing battery sleep and critical-battery behavior.
+set_property xfce4-power-manager /xfce4-power-manager/logind-handle-lid-switch bool true
+set_property xfce4-power-manager /xfce4-power-manager/lid-action-on-ac uint 0
+set_property xfce4-power-manager /xfce4-power-manager/inactivity-on-ac uint 0
+set_property xfce4-power-manager /xfce4-power-manager/dpms-on-ac-sleep uint 0
+set_property xfce4-power-manager /xfce4-power-manager/dpms-on-ac-off uint 0
+set_property xfce4-power-manager /xfce4-power-manager/blank-on-ac int 0
+set_property xfce4-screensaver /saver/enabled bool false
+set_property xfce4-screensaver /lock/enabled bool false
+xset s off
+xset s noblank
+xset -dpms
+
+{% if frame_external_display_only | default(false) | bool %}
+preferred='{{ frame_external_display_output | default("auto") }}'
+selected=''
+# HDMI may appear shortly after the desktop session starts.
+for attempt in $(seq 1 10); do
+  outputs=$(xrandr --query) || exit 1
+  if [[ "$preferred" == auto ]]; then
+    mapfile -t candidates < <(awk '$2 == "connected" && $1 !~ /^(eDP|LVDS|DSI)/ {print $1}' <<< "$outputs")
+    if [[ -n "${candidates[0]:-}" && -z "${candidates[1]:-}" ]]; then selected="${candidates[0]}"; fi
+  elif awk -v name="$preferred" '$1 == name && $2 == "connected" {found=1} END {exit !found}' <<< "$outputs"; then
+    selected="$preferred"
+  fi
+  [[ -n "$selected" ]] && break
+  sleep 2
+done
+
+if [[ -z "$selected" ]]; then
+  echo "External display unavailable or ambiguous; keeping existing display layout"
+  exit 0
+fi
+
+# Do not blank the built-in panel unless the external display is activated.
+if ! xrandr --output "$selected" --auto --primary; then
+  echo "External display activation failed; keeping built-in panel enabled"
+  exit 1
+fi
+while read -r panel; do
+  [[ -n "$panel" ]] && xrandr --output "$panel" --off
+done < <(awk '$2 == "connected" && $1 ~ /^(eDP|LVDS|DSI)/ {print $1}' <<< "$outputs")
+echo "External kiosk display configured"
+{% endif %}

@@ -30,6 +30,7 @@
     owner: "{{ frame_desktop_user | default(ansible_user) }}"
     group: "{{ frame_desktop_group | default(frame_desktop_user | default(ansible_user)) }}"
     mode: "0755"
+  when: frame_kiosk_platform | default('raspberry_pi') == 'raspberry_pi'
 
 - name: Install labwc Chromium kiosk autostart
   ansible.builtin.template:
@@ -38,8 +39,15 @@
     owner: "{{ frame_desktop_user | default(ansible_user) }}"
     group: "{{ frame_desktop_group | default(frame_desktop_user | default(ansible_user)) }}"
     mode: "0755"
+  when: frame_kiosk_platform | default('raspberry_pi') == 'raspberry_pi'
 
 - name: Optionally enable Raspberry Pi desktop autologin
   ansible.builtin.command: raspi-config nonint do_boot_behaviour B4
-  when: frame_enable_desktop_autologin | default(false) | bool
+  when:
+    - frame_enable_desktop_autologin | default(false) | bool
+    - frame_kiosk_platform | default('raspberry_pi') == 'raspberry_pi'
   changed_when: false
+
+- name: Configure laptop kiosk desktop
+  ansible.builtin.import_tasks: laptop.yml
+  when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'

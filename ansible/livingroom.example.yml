@@ -1,0 +1,20 @@
+# Copy to livingroom.local.yml (ignored) and supply existing private NAS/weather settings.
+# Pass this host-specific profile only with --limit piframe-livingroom.
+frame_device_name: piframe-livingroom
+frame_target_host: piframe-livingroom
+frame_location: living-room
+frame_manage_hostname: true
+frame_kiosk_platform: debian_xfce
+frame_desktop_user: curtis
+frame_desktop_group: curtis
+frame_enable_desktop_autologin: true
+frame_external_display_only: true
+# auto selects exactly one connected external output; otherwise specify e.g. HDMI-1.
+frame_external_display_output: auto
+frame_display_mode: slideshow
+frame_auto_mode_enabled: false
+frame_clock_position: bottom-right
+frame_weather_position: bottom-left
+frame_acc_traffic_enabled: false
+# Validate one manual photo-only sync and manifest before enabling the timer.
+frame_enable_sync_timer: false

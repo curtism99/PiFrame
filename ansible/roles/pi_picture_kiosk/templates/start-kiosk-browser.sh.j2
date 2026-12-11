@@ -38,6 +38,10 @@ else
   log "unclutter is not installed; relying on app cursor hiding"
 fi
 
+{% if frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce' %}
+"{{ frame_app_dir }}/scripts/configure-xfce-kiosk.sh" >>"${LOG_FILE}" 2>&1 || log "Desktop setup reported an error; continuing with available display"
+{% endif %}
+
 for attempt in $(seq 1 60); do
   if curl -fsS "${HEALTH_URL}" >/dev/null 2>&1; then
     log "Kiosk backend is ready at ${HEALTH_URL}"

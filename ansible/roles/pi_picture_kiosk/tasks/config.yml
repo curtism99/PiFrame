@@ -23,6 +23,8 @@
     owner: root
     group: root
     mode: "0600"
+  no_log: true
+  diff: false
 
 - name: Provision private UISP Network READ connection
   ansible.builtin.template:
