@@ -24,7 +24,8 @@ class LaptopDeploymentTests(unittest.TestCase):
     def render(self, name, **overrides):
         return self.jinja.from_string((ROLE / "templates" / name).read_text()).render(**(self.variables | overrides))
 
-    def run_desktop(self, outputs, fail_external=False, preferred="auto", existing=False):
+    def run_desktop(self, outputs, fail_external=False, preferred="auto", existing=False,
+                    display_state=None, fail_preferred=False):
         with tempfile.TemporaryDirectory(prefix="piframe desktop fixture ") as temp:
             directory = Path(temp)
             bin_dir = directory / "bin"
@@ -32,6 +33,8 @@ class LaptopDeploymentTests(unittest.TestCase):
             log = directory / "calls.jsonl"
             fixture = directory / "outputs"
             fixture.write_text(outputs)
+            state_file = directory / "display.json"
+            state_file.write_text(json.dumps(display_state or {}))
             stub = '''#!/usr/bin/env python3
 import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
@@ -42,6 +45,24 @@ if name == 'xrandr' and args == ['--query']:
     print(pathlib.Path(os.environ['FIXTURE_OUTPUTS']).read_text())
 if name == 'xrandr' and '--auto' in args and os.environ['FIXTURE_FAIL_EXTERNAL'] == '1':
     sys.exit(1)
+if name == 'xrandr' and '--preferred' in args and os.environ['FIXTURE_FAIL_PREFERRED'] == '1':
+    sys.exit(1)
+if name == 'xrandr' and '--output' in args:
+    path = pathlib.Path(os.environ['FIXTURE_STATE'])
+    state = json.loads(path.read_text())
+    if state:
+        if '--auto' in args and not state['active']:
+            state.update(active=True, mode=state['preferred_mode'])
+        if '--preferred' in args:
+            state['mode'] = state['preferred_mode']
+        for flag, key in [('--pos', 'position'), ('--scale', 'scale'), ('--panning', 'panning')]:
+            if flag in args:
+                state[key] = args[args.index(flag) + 1]
+        if '--primary' in args:
+            state['primary'] = args[args.index('--output') + 1]
+        if '--off' in args:
+            state['internal_on'] = False
+        path.write_text(json.dumps(state))
 if name == 'xfconf-query' and '-s' not in args:
     sys.exit(0 if os.environ['FIXTURE_EXISTING'] == '1' else 1)
 '''
@@ -53,17 +74,41 @@ if name == 'xfconf-query' and '-s' not in args:
             script.write_text(self.render("configure-xfce-kiosk.sh.j2", frame_external_display_output=preferred))
             environment = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", DISPLAY=":fixture",
                                FIXTURE_LOG=str(log), FIXTURE_OUTPUTS=str(fixture),
-                               FIXTURE_FAIL_EXTERNAL=str(int(fail_external)), FIXTURE_EXISTING=str(int(existing)))
+                               FIXTURE_FAIL_EXTERNAL=str(int(fail_external)), FIXTURE_EXISTING=str(int(existing)),
+                               FIXTURE_STATE=str(state_file), FIXTURE_FAIL_PREFERRED=str(int(fail_preferred)))
             result = subprocess.run(["bash", str(script)], env=environment, capture_output=True, text=True, timeout=15)
             calls = [json.loads(line) for line in log.read_text().splitlines()]
+            if display_state is not None:
+                display_state.update(json.loads(state_file.read_text()))
             return result, calls
 
     def test_connected_external_is_activated_before_internal_panel_is_disabled(self):
         result, calls = self.run_desktop("eDP-1 connected primary\nHDMI-1 connected\nDP-1 disconnected\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        external = ["xrandr", "--output", "HDMI-1", "--auto", "--primary"]
+        external = ["xrandr", "--output", "HDMI-1", "--preferred", "--primary",
+                    "--pos", "0x0", "--scale", "1x1", "--panning", "0x0"]
         internal = ["xrandr", "--output", "eDP-1", "--off"]
+        self.assertLess(calls.index(["xrandr", "--output", "HDMI-1", "--auto"]), calls.index(external))
         self.assertLess(calls.index(external), calls.index(internal))
+
+    def test_active_mirrored_output_is_reset_to_native_resolution_and_viewport(self):
+        state = dict(active=True, mode="1366x768", preferred_mode="1920x1080",
+                     position="1366x0", scale="0.711x0.711", panning="1366x768",
+                     primary="eDP-1", internal_on=True)
+        result, _ = self.run_desktop("eDP-1 connected primary\nHDMI-1 connected\n", display_state=state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(state['mode'], "1920x1080")
+        self.assertEqual(state['primary'], "HDMI-1")
+        self.assertEqual(state['position'], "0x0")
+        self.assertEqual(state['scale'], "1x1")
+        self.assertEqual(state['panning'], "0x0")
+        self.assertFalse(state['internal_on'])
+
+    def test_preferred_mode_failure_keeps_internal_panel_enabled(self):
+        result, calls = self.run_desktop("eDP-1 connected\nHDMI-1 connected\n", fail_preferred=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(["xrandr", "--output", "HDMI-1", "--auto"], calls)
+        self.assertFalse(any(call[0] == "xrandr" and "--off" in call for call in calls))
 
     def test_no_external_or_ambiguous_external_never_disables_panel(self):
         for outputs in ["eDP-1 connected primary\nHDMI-1 disconnected\n",
@@ -82,7 +127,8 @@ if name == 'xfconf-query' and '-s' not in args:
     def test_explicit_output_wins_over_multiple_external_candidates(self):
         result, calls = self.run_desktop("eDP-1 connected\nHDMI-1 connected\nDP-1 connected\n", preferred="DP-1")
         self.assertEqual(result.returncode, 0)
-        self.assertIn(["xrandr", "--output", "DP-1", "--auto", "--primary"], calls)
+        self.assertIn(["xrandr", "--output", "DP-1", "--auto"], calls)
+        self.assertTrue(any(call[:4] == ["xrandr", "--output", "DP-1", "--preferred"] for call in calls))
         self.assertNotIn(["xrandr", "--output", "HDMI-1", "--off"], calls)
 
     def test_session_updates_existing_settings_and_preserves_battery_policy(self):
@@ -135,6 +181,18 @@ if name == 'xfconf-query' and '-s' not in args:
         self.assertTrue(evaluate(**(self.variables | {"inventory_hostname": "piframe-livingroom"})))
         credentials = next(t for t in tasks if t["name"] == "Require private NAS credentials before changing the host")
         self.assertTrue(credentials["no_log"])
+
+    def test_laptop_installs_and_persistently_enables_network_time_sync(self):
+        tasks = yaml.safe_load((ROLE / "tasks/packages.yml").read_text())
+        install = next(task for task in tasks if "systemd-timesyncd" in task.get("ansible.builtin.apt", {}).get("name", []))
+        service = next(task for task in tasks if task.get("ansible.builtin.systemd", {}).get("name") == "systemd-timesyncd.service")
+        self.assertTrue(service["ansible.builtin.systemd"]["enabled"])
+        self.assertEqual(service["ansible.builtin.systemd"]["state"], "started")
+        self.assertLess(tasks.index(install), tasks.index(service))
+        for task in [install, service]:
+            applies = self.jinja.compile_expression(task["when"])
+            self.assertTrue(applies(frame_kiosk_platform="debian_xfce"))
+            self.assertFalse(applies(frame_kiosk_platform="raspberry_pi"))
 
 
 if __name__ == "__main__":

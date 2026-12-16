@@ -14,13 +14,21 @@
     state: present
     update_cache: true
 
-- name: Install laptop desktop control tools
+- name: Install laptop desktop and time synchronization tools
   ansible.builtin.apt:
     name:
       - xfconf
       - xfce4-power-manager
       - x11-xserver-utils
+      - systemd-timesyncd
     state: present
+  when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'
+
+- name: Enable laptop network time synchronization
+  ansible.builtin.systemd:
+    name: systemd-timesyncd.service
+    enabled: true
+    state: started
   when: frame_kiosk_platform | default('raspberry_pi') == 'debian_xfce'
 
 - name: Verify backend Node runtime

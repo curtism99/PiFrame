@@ -51,9 +51,12 @@ if [[ -z "$selected" ]]; then
   exit 0
 fi
 
-# Do not blank the built-in panel unless the external display is activated.
-if ! xrandr --output "$selected" --auto --primary; then
-  echo "External display activation failed; keeping built-in panel enabled"
+# --auto enables a disabled output but can preserve an active mirrored mode.
+# Explicitly select the preferred mode and clear the old viewport afterwards.
+# Do not blank the built-in panel unless both external setup steps succeed.
+if ! xrandr --output "$selected" --auto ||
+   ! xrandr --output "$selected" --preferred --primary --pos 0x0 --scale 1x1 --panning 0x0; then
+  echo "External display configuration failed; keeping built-in panel enabled"
   exit 1
 fi
 while read -r panel; do
