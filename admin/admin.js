@@ -12,6 +12,8 @@ const elements = {
   weatherTestAlertsToggle: document.querySelector("#weather-test-alerts-toggle"),
   effectsToggle: document.querySelector("#effects-toggle"),
   effectsStyle: document.querySelector("#effects-style"),
+  radarNote: document.querySelector("#radar-note"),
+  modeError: document.querySelector("#mode-error"),
   modeButtons: [...document.querySelectorAll("[data-mode]")]
 };
 
@@ -48,12 +50,22 @@ elements.effectsToggle.addEventListener("change", updateEffects);
 elements.effectsStyle.addEventListener("change", updateEffects);
 elements.modeButtons.forEach((button) => {
   button.addEventListener("click", async () => {
-    await fetch("/api/mode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: button.dataset.mode })
-    });
-    await refresh();
+    elements.modeError.hidden = true;
+    try {
+      const response = await fetch("/api/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: button.dataset.mode })
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.message ?? "Could not switch display mode.");
+      }
+      await refresh();
+    } catch (error) {
+      elements.modeError.textContent = error.message;
+      elements.modeError.hidden = false;
+    }
   });
 });
 
@@ -64,9 +76,9 @@ async function refresh() {
   const [health, config, manifest, mode, weather] = await Promise.all([
     getJson("/api/health"),
     getJson("/api/config"),
-    getJson("/api/manifest"),
+    getJson("/api/manifest").catch(() => ({ warnings: [{ message: "Media manifest unavailable." }] })),
     getJson("/api/mode"),
-    getJson("/api/widgets/weather")
+    getJson("/api/widgets/weather").catch(() => ({ error: "Weather unavailable." }))
   ]);
 
   lastPayload = { health, config, manifest, mode, weather };
@@ -87,8 +99,17 @@ function render({ health, config, manifest, mode, weather }) {
   elements.weatherTestAlertsToggle.checked = Boolean(weather.test_alerts_enabled);
   elements.effectsToggle.checked = Boolean(mode.slideshow_effects?.enabled);
   elements.effectsStyle.value = mode.slideshow_effects?.style ?? "random";
+  const radar = config.slideshow?.radar;
+  elements.radarNote.textContent = !radar?.enabled
+    ? "Radar is disabled. Enable slideshow.radar and select a valid state to use Radar only."
+    : mode.effective_mode === "radar"
+      ? `${radar.state} radar only. Select Slideshow to bring photos back.`
+      : `Radar only pauses photos and keeps your widgets on the ${radar.state} map.`;
   elements.modeButtons.forEach((button) => {
-    button.classList.toggle("is-active", button.dataset.mode === mode.effective_mode);
+    const selected = button.dataset.mode === mode.effective_mode;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+    if (button.dataset.mode === "radar") button.disabled = !radar?.enabled;
   });
 
   setDefinitionList(elements.statusList, {

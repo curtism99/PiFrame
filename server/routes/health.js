@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { effectiveMode } from "./mode.js";
 
 export function healthRouter({ config, configPath, runtimeState, manifestStore }) {
   const router = Router();
@@ -15,7 +16,7 @@ export function healthRouter({ config, configPath, runtimeState, manifestStore }
       config_path: configPath,
       media_root: manifestStore.mediaRoot,
       static_media_root: manifestStore.staticMediaRoot,
-      mode: state.current_mode ?? config.display?.mode ?? "slideshow",
+      mode: effectiveMode(config, state),
       clock_enabled: state.clock_enabled,
       weather_enabled: Boolean(config.widgets?.weather?.enabled),
       weather_test_alerts_enabled: Boolean(state.weather_test_alerts_enabled),

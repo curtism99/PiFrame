@@ -1,6 +1,7 @@
 import { fetchConfig } from "./configClient.js";
 import { fetchManifest } from "./manifestClient.js";
 import { SlideshowMode } from "./slideshowMode.js";
+import { RadarMode } from "./radarSlide.js";
 import { AmbienceMode } from "./ambienceMode.js";
 import { AutoMode } from "./autoMode.js";
 import { ClockOverlay } from "./clockOverlay.js";
@@ -30,7 +31,6 @@ let runtimeState = null;
 try {
   window.PI_FRAME_CLIENT_BUILD = CLIENT_BUILD;
   config = await fetchConfig();
-  manifest = await fetchManifest();
   setTransitionSeconds(config.display?.transition_seconds);
 
   configureCursorIdle(config.display);
@@ -51,7 +51,7 @@ try {
 
   runtimeState = await fetchRuntimeMode().catch(() => null);
   const initialMode = runtimeState?.effective_mode ?? config.display?.mode ?? "slideshow";
-  startDisplayMode(initialMode);
+  await startDisplayMode(initialMode);
   pollRuntimeState();
   // Load independently: optional graph failures must not abort the slideshow.
   if (config.widgets?.acc_traffic?.enabled) {
@@ -78,7 +78,7 @@ async function startTrafficWidget() {
 
 window.addEventListener("pagehide", () => trafficWidget?.stop());
 
-function startDisplayMode(mode, options = {}) {
+async function startDisplayMode(mode, options = {}) {
   const normalizedMode = normalizeMode(mode);
   if (!options.fromAuto) {
     targetModeName = normalizedMode;
@@ -90,19 +90,41 @@ function startDisplayMode(mode, options = {}) {
 
   autoMode?.stop();
   activeMode?.stop();
+  activeMode = null;
   stage.replaceChildren();
+  emptyState.hidden = true;
   activeModeName = normalizedMode;
 
   if (normalizedMode === "auto") {
     if (!config.auto_mode?.enabled) {
-      startDisplayMode("slideshow");
-      return;
+      return startDisplayMode("slideshow");
     }
     autoMode = new AutoMode(config, (chosenMode) => startDisplayMode(chosenMode, { fromAuto: true }));
     autoMode.start();
     return;
   }
 
+  if (normalizedMode === "radar") {
+    activeMode = new RadarMode(stage);
+    activeMode.start();
+    return;
+  }
+
+  // A standalone radar display does not require a working media library.
+  if (!manifest) {
+    try {
+      manifest = await fetchManifest();
+    } catch (error) {
+      if (activeModeName === normalizedMode) {
+        const message = document.createElement("div");
+        message.className = "empty-state";
+        message.textContent = error.message;
+        stage.replaceChildren(message);
+      }
+      return;
+    }
+    if (activeModeName !== normalizedMode || activeMode) return;
+  }
   if (normalizedMode === "ambience") {
     activeMode = new AmbienceMode(stage, emptyState, config, manifest);
   } else {
@@ -113,6 +135,7 @@ function startDisplayMode(mode, options = {}) {
 }
 
 function normalizeMode(mode) {
+  if (mode === "radar" && config.slideshow?.radar?.enabled) return mode;
   if (mode === "ambience" || mode === "auto") {
     return mode;
   }

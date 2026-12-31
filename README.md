@@ -104,10 +104,11 @@ npm start
 - `GET /api/config`
 - `GET /api/manifest`
 - `POST /api/manifest/refresh`
-- `GET /api/radar` returns the current slideshow timeline or HTTP 204 when unavailable
+- `GET /api/radar` returns the current radar timeline or HTTP 204 when unavailable
 - `GET /api/radar/:file` returns a cached image named in that timeline
 - `GET /api/mode`
-- `POST /api/mode`
+- `POST /api/mode` accepts a JSON object with `mode` set to `slideshow`, `radar`, `ambience` or `auto`
+- `POST /api/mode/reset` clears the saved override and restores the configured mode
 - `POST /api/clock`
 - `GET /api/widgets`
 - `GET /api/widgets/weather`
@@ -134,13 +135,43 @@ Videos:
 MP4 with H.264 video is preferred for Chromium kiosk mode. MKV files are indexed
 as best-effort and may not play reliably in Chromium.
 
+## Radar only
+
+Open the frame's LAN admin page (for example, `http://piframe-office:8080/admin/`)
+and select **Controls → Radar only**. Select **Slideshow** to resume photos with
+scheduled radar. The kiosk checks for changes every five seconds. Selections
+survive a restart and leave the main configuration unchanged.
+
+From an SSH client with the Office host and login configured, use the same
+controls from the command line. Run one command at a time.
+
+```bash
+ssh piframe-office node /opt/pi-picture-kiosk/scripts/mode.js radar
+ssh piframe-office node /opt/pi-picture-kiosk/scripts/mode.js slideshow
+ssh piframe-office node /opt/pi-picture-kiosk/scripts/mode.js status
+ssh piframe-office node /opt/pi-picture-kiosk/scripts/mode.js reset
+```
+
+The helper uses the kiosk's local API on port 8080. Set `PORT` on the frame
+for a custom port. Use `reset` to clear the saved override. To make radar
+the configured default, set `display.mode` or Ansible's `frame_display_mode`
+to `radar`. Both manual and scheduled radar require `slideshow.radar.enabled`
+and a valid state.
+
+Radar only loops the same map under the widgets without requiring local media.
+It checks for updates every two minutes, independently of the slideshow interval
+and slot duration. During an outage it keeps the last usable loop, drops forecasts
+as their times pass and hides the map once the latest scan is 20 minutes old.
+If no usable map is available, a status message replaces it while the frame
+retries automatically. Photos stay off until you change modes.
+
 ## Radar in the slideshow
 
 The example configurations show Kansas radar for 40 seconds every three
 minutes, including in clear weather. The map appears behind your widgets with
 the normal photo transition. The next photo follows in playlist order. Radar
-runs only during a slideshow with local media and works independently of the
-weather widget and its coordinates.
+slots require a slideshow with local media. Both radar modes work independently
+of the weather widget and its coordinates.
 
 To use radar on an existing frame, add this `radar` object inside `slideshow`
 in the active configuration, restart the kiosk service and reload the display.

@@ -1,7 +1,17 @@
 import { Router } from "express";
+import { radarConfig } from "../radar/regions.js";
 
-const MODES = new Set(["slideshow", "ambience", "auto"]);
+const MODES = new Set(["slideshow", "radar", "ambience", "auto"]);
 const TRANSITION_STYLES = new Set(["random", "fade", "dissolve", "dip"]);
+
+export function effectiveMode(config, state) {
+  const configured = config.display?.mode ?? "slideshow";
+  const selected = state.current_mode ?? configured;
+  if (selected === "radar" && !radarConfig(config.slideshow?.radar).enabled) {
+    return configured === "radar" ? "slideshow" : configured;
+  }
+  return selected;
+}
 
 export function modeRouter({ config, runtimeState }) {
   const router = Router();
@@ -14,6 +24,10 @@ export function modeRouter({ config, runtimeState }) {
     const mode = request.body?.mode;
     if (!MODES.has(mode)) {
       response.status(400).json({ error: "invalid_mode", allowed: [...MODES] });
+      return;
+    }
+    if (mode === "radar" && !radarConfig(config.slideshow?.radar).enabled) {
+      response.status(409).json({ error: "radar_disabled", message: "Radar is disabled. Enable slideshow.radar and select a valid state." });
       return;
     }
 
@@ -31,17 +45,15 @@ export function modeRouter({ config, runtimeState }) {
 
 export async function modePayload(config, runtimeState) {
   const state = await runtimeState.read();
-  const configuredMode = config.display?.mode ?? "slideshow";
-  const effectiveMode = state.current_mode ?? configuredMode;
   const configuredTransitionStyle = config.slideshow?.transition_effects?.style ?? "random";
   const transitionStyle = TRANSITION_STYLES.has(state.slideshow_effect_style)
     ? state.slideshow_effect_style
     : configuredTransitionStyle;
 
   return {
-    configured_mode: configuredMode,
+    configured_mode: config.display?.mode ?? "slideshow",
     runtime_mode: state.current_mode,
-    effective_mode: effectiveMode,
+    effective_mode: effectiveMode(config, state),
     auto_mode_enabled: Boolean(config.auto_mode?.enabled),
     clock_enabled: Boolean(state.clock_enabled),
     slideshow_effects: {

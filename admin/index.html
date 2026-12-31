@@ -26,9 +26,12 @@
           <h2>Controls</h2>
           <div class="segmented" role="group" aria-label="Display mode">
             <button data-mode="slideshow" type="button">Slideshow</button>
+            <button data-mode="radar" type="button" aria-describedby="radar-note" disabled>Radar only</button>
             <button data-mode="ambience" type="button">Ambience</button>
             <button data-mode="auto" type="button">Auto</button>
           </div>
+          <p class="note" id="radar-note"></p>
+          <p id="mode-error" role="alert" hidden></p>
           <label class="toggle">
             <input id="clock-toggle" type="checkbox">
             <span>Clock overlay</span>
@@ -54,7 +57,7 @@
             <button id="manifest-refresh" type="button">Refresh Manifest</button>
             <button id="sync-trigger" type="button">Trigger Sync</button>
           </div>
-          <p class="note">Mode and clock changes are runtime state. They are stored separately from the main config.</p>
+          <p class="note">Mode and clock changes survive restarts. The main configuration stays unchanged.</p>
         </article>
 
         <article class="panel">

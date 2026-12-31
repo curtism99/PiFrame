@@ -31,9 +31,23 @@ button {
   cursor: pointer;
 }
 
-button:hover,
+button:enabled:hover,
 button.is-active {
   border-color: var(--accent);
+}
+
+button.is-active {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+#mode-error {
+  color: var(--warn);
 }
 
 .admin-shell {
@@ -81,6 +95,7 @@ h2 {
 
 .panel {
   min-width: 0;
+  container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
@@ -108,6 +123,13 @@ dd {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+@container (max-width: 425px) {
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .toggle {

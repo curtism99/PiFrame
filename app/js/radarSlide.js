@@ -1,16 +1,31 @@
 const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 const PRELOAD_MS = 30_000;
 
-async function prepare(signal) {
+async function prepare(signal, previous) {
   const response = await fetch("/api/radar", { cache: "no-store", signal });
   if (!response.ok || response.status === 204) return null;
   const data = await response.json();
+  const images = new Map();
+  const requests = new Map();
 
-  async function image(file) {
+  function image(file) {
     if (!file) return null;
+    if (!requests.has(file)) requests.set(file, loadImage(file));
+    return requests.get(file);
+  }
+
+  async function loadImage(file) {
     try {
-      const result = await fetch("/api/radar/" + encodeURIComponent(file), { signal });
-      if (result.ok) return await createImageBitmap(await result.blob());
+      // Radar filenames contain the scan time or both forecast run and time.
+      // Reuse decoded bitmaps across updates to avoid two full loops in memory.
+      let bitmap = previous?.images.get(file);
+      if (!bitmap) {
+        const result = await fetch("/api/radar/" + encodeURIComponent(file), { signal });
+        if (!result.ok) return null;
+        bitmap = await createImageBitmap(await result.blob());
+      }
+      images.set(file, bitmap);
+      return bitmap;
     } catch {
       // A missing supplemental image should not cost us a good radar scan.
     }
@@ -24,13 +39,12 @@ async function prepare(signal) {
     clouds: await image(frame.cloud)
   })));
   return {
-    ...data, base, frames,
-    close() {
-      base?.close();
-      for (const frame of frames) {
-        frame.radar?.close();
-        frame.clouds?.close();
+    ...data, base, frames, images,
+    close(keep) {
+      for (const [file, bitmap] of images) {
+        if (keep?.images.get(file) !== bitmap) bitmap.close();
       }
+      images.clear();
     }
   };
 }
@@ -124,6 +138,91 @@ function animate(data, frames, durationSeconds) {
   return { layer, stop: () => window.clearTimeout(timer) };
 }
 
+function playback(data, durationSeconds = Infinity) {
+  if (!data) return null;
+  const end = Date.now() + (Number.isFinite(durationSeconds) ? durationSeconds * 1000 : 0);
+  const frames = data.frames.filter(frame => frame.radar && (frame.kind !== "forecast" || frame.time > end));
+  if (data.expires <= end || !frames.some(frame => frame.time === data.latest)) return null;
+  try {
+    const nextForecast = frames.find(frame => frame.kind === "forecast");
+    return {
+      ...animate(data, frames, durationSeconds),
+      until: Math.min(data.expires, nextForecast?.time ?? Infinity)
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Manual mode plays continuously. Keep the last valid animation while the
+// server refreshes, but enforce expiry even when a request is still pending.
+export class RadarMode {
+  constructor(stage) {
+    this.stage = stage;
+  }
+
+  start() {
+    this.status("Loading radar…");
+    this.controller = new AbortController();
+    this.refresh(this.controller.signal);
+  }
+
+  status(text) {
+    const message = document.createElement("div");
+    message.className = "empty-state";
+    message.setAttribute("role", "status");
+    message.textContent = text;
+    this.stage.replaceChildren(message);
+  }
+
+  async refresh(signal) {
+    const request = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    const data = await prepare(request, this.active).catch(() => null);
+    if (signal.aborted) {
+      data?.close();
+      return;
+    }
+    const animation = playback(data);
+    if (animation) {
+      this.active?.close(data);
+      this.active = data;
+      this.show(animation);
+    } else {
+      data?.close(this.active);
+      if (!this.animation) {
+        this.active?.close();
+        this.active = null;
+        this.status("Radar unavailable. Retrying automatically.");
+      }
+    }
+    const delay = animation ? Math.min(120_000, data.expires - Date.now()) : 30_000;
+    this.timer = window.setTimeout(() => this.refresh(signal), delay);
+  }
+
+  show(animation) {
+    this.animation?.stop();
+    window.clearTimeout(this.expiry);
+    this.animation = animation;
+    if (!animation) {
+      this.status("Radar unavailable. Retrying automatically.");
+      return;
+    }
+    animation.layer.classList.add("is-visible");
+    this.stage.replaceChildren(animation.layer);
+    // Remove forecasts as their valid times pass, even during an outage.
+    this.expiry = window.setTimeout(() => this.show(playback(this.active)), animation.until - Date.now());
+  }
+
+  stop() {
+    this.controller?.abort();
+    window.clearTimeout(this.timer);
+    window.clearTimeout(this.expiry);
+    this.animation?.stop();
+    this.active?.close();
+    this.active = null;
+  }
+}
+
 // Only the slideshow owns this schedule. Preload independently so a slow
 // provider never blocks a photo boundary or advances the media picker.
 export class RadarSlides {
@@ -151,21 +250,13 @@ export class RadarSlides {
     window.clearTimeout(this.timer);
     this.controller.abort();
     this.schedule();
-    const end = Date.now() + this.settings.duration_seconds * 1000;
-    if (!data) return null;
-    const frames = data.frames.filter(frame => frame.radar && (frame.kind !== "forecast" || frame.time > end));
-    if (data.expires <= end || !frames.some(frame => frame.time === data.latest)) {
-      data.close();
+    this.animation = playback(data, this.settings.duration_seconds);
+    if (!this.animation) {
+      data?.close();
       return null;
     }
-    try {
-      this.animation = animate(data, frames, this.settings.duration_seconds);
-      this.active = data;
-      return this.animation.layer;
-    } catch {
-      data.close();
-      return null;
-    }
+    this.active = data;
+    return this.animation.layer;
   }
 
   finish() {
