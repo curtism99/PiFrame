@@ -104,6 +104,8 @@ npm start
 - `GET /api/config`
 - `GET /api/manifest`
 - `POST /api/manifest/refresh`
+- `GET /api/radar` returns the current slideshow timeline or HTTP 204 when unavailable
+- `GET /api/radar/:file` returns a cached image named in that timeline
 - `GET /api/mode`
 - `POST /api/mode`
 - `POST /api/clock`
@@ -131,6 +133,55 @@ Videos:
 
 MP4 with H.264 video is preferred for Chromium kiosk mode. MKV files are indexed
 as best-effort and may not play reliably in Chromium.
+
+## Radar in the slideshow
+
+The example configurations show Kansas radar for 40 seconds every three
+minutes, including in clear weather. The map appears behind your widgets with
+the normal photo transition. The next photo follows in playlist order. Radar
+runs only during a slideshow with local media and works independently of the
+weather widget and its coordinates.
+
+To use radar on an existing frame, add this `radar` object inside `slideshow`
+in the active configuration, restart the kiosk service and reload the display.
+
+```json
+"radar": {
+  "enabled": true,
+  "state": "KS",
+  "interval_seconds": 180,
+  "duration_seconds": 40
+}
+```
+
+Ansible accepts `frame_radar_enabled`, `frame_radar_state`,
+`frame_radar_interval_seconds` and `frame_radar_duration_seconds` per frame.
+Choose any of the 50 US postal codes. Omitting the state selects Kansas.
+Setting `enabled` to `false`, omitting the block or using an unrecognized code
+disables radar. Intervals run from one start to the next, rounded up to the next
+slide change. The first map appears after one interval. Intervals are limited
+to 60–86400 seconds and durations to 10–300 seconds with at least 20 seconds
+left for local media.
+
+Each loop shows about an hour of [NOAA nowCOAST](https://www.nauticalcharts.noaa.gov/learn/nowcoast.html)
+radar observations and nearby GOES infrared cloud images when available.
+**Latest** pauses on the newest radar scan. **Forecast** shows simulated radar
+from the [NOAA HRRR model via Iowa State](https://iem.weather.im/GIS/model.phtml)
+at 15-minute steps for roughly the next hour. Times use the kiosk's time zone.
+Cloud imagery is observational only. Alaska and Hawaii use regional radar
+without the continental forecast. Alaska also omits the GOES layer. The map
+focuses on the main Hawaiian islands and Alaska's radar coverage is partial.
+
+The server preloads snapshots on demand, reuses images in memory and checks
+upstream at most once every two minutes. A brief outage can reuse recent
+observations. The slideshow skips the slot if the latest scan would reach
+20 minutes old before the slot ends. Photos continue offline. No API key,
+media sync change or continuous map connection is needed.
+
+The background uses [USGS The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map).
+State outlines and city labels are bundled from [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)
+and remain visible if the background is unavailable. Maintainers can regenerate
+that data with `node scripts/build-radar-map.js`.
 
 ## Widgets
 

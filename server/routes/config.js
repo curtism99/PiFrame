@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { publicTrafficConfig } from "../widgets/trafficConfig.js";
+import { radarConfig } from "../radar/regions.js";
 
 export function configRouter({ config, runtimeState }) {
   const router = Router();
@@ -8,6 +9,7 @@ export function configRouter({ config, runtimeState }) {
     const state = await runtimeState.read();
     response.json({
       ...config,
+      slideshow: { ...config.slideshow, radar: radarConfig(config.slideshow?.radar) },
       widgets: { ...config.widgets, acc_traffic: publicTrafficConfig(config.widgets?.acc_traffic) },
       runtime: {
         state_path: runtimeState.path,

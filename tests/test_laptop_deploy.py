@@ -24,6 +24,14 @@ class LaptopDeploymentTests(unittest.TestCase):
     def render(self, name, **overrides):
         return self.jinja.from_string((ROLE / "templates" / name).read_text()).render(**(self.variables | overrides))
 
+    def test_radar_slideshow_defaults_and_per_frame_overrides(self):
+        default = json.loads(self.render("config.json.j2"))["slideshow"]["radar"]
+        self.assertEqual(default, {"enabled": True, "state": "KS", "interval_seconds": 180, "duration_seconds": 40})
+        custom = json.loads(self.render("config.json.j2", frame_radar_enabled=False, frame_radar_state="OR",
+                                        frame_radar_interval_seconds=240, frame_radar_duration_seconds=25))
+        self.assertEqual(custom["slideshow"]["radar"],
+                         {"enabled": False, "state": "OR", "interval_seconds": 240, "duration_seconds": 25})
+
     def run_desktop(self, outputs, fail_external=False, preferred="auto", existing=False,
                     display_state=None, fail_preferred=False):
         with tempfile.TemporaryDirectory(prefix="piframe desktop fixture ") as temp:

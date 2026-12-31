@@ -9,6 +9,8 @@ import { manifestRouter } from "./routes/manifest.js";
 import { modeRouter } from "./routes/mode.js";
 import { clockRouter } from "./routes/clock.js";
 import { slideshowRouter } from "./routes/slideshow.js";
+import { radarRouter } from "./routes/radar.js";
+import { createRadarService } from "./radar/service.js";
 import { syncRouter } from "./routes/sync.js";
 import { widgetsRouter } from "./routes/widgets.js";
 import { createWeatherService } from "./widgets/weatherService.js";
@@ -48,6 +50,7 @@ app.use("/api/manifest", manifestRouter({ manifestStore }));
 app.use("/api/mode", modeRouter({ config, runtimeState }));
 app.use("/api/clock", clockRouter({ runtimeState }));
 app.use("/api/slideshow", slideshowRouter({ config, runtimeState }));
+app.use("/api/radar", radarRouter(createRadarService(config)));
 app.use("/api/sync", syncRouter({ config, projectRoot }));
 app.use("/api/widgets", widgetsRouter({ config, runtimeState, weatherService, trafficService }));
 

@@ -44,6 +44,12 @@
     "shuffle": true,
     "image_fit": "smart-frame",
     "show_filename": false,
+    "radar": {
+      "enabled": true,
+      "state": "KS",
+      "interval_seconds": 180,
+      "duration_seconds": 40
+    },
     "transition_effects": {
       "enabled": true,
       "style": "random",

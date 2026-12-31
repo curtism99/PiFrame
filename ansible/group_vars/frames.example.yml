@@ -48,6 +48,12 @@ frame_clock_enabled: true
 frame_clock_position: "top-left"
 frame_auto_mode_enabled: false
 
+# Start-to-start cadence in slideshow mode. State uses a US postal code.
+frame_radar_enabled: true
+frame_radar_state: "KS"
+frame_radar_interval_seconds: 180
+frame_radar_duration_seconds: 40
+
 frame_weather_enabled: true
 frame_weather_position: "top-right"
 frame_weather_latitude: 40.6892

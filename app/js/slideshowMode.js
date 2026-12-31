@@ -1,4 +1,5 @@
 import { MediaPicker } from "./mediaPicker.js";
+import { RadarSlides } from "./radarSlide.js";
 import { showLayer } from "./transitions.js";
 
 export class SlideshowMode {
@@ -9,6 +10,8 @@ export class SlideshowMode {
     this.runtimeOptions = runtimeOptions;
     this.items = manifest.slideshow?.items ?? manifest.slideshow?.photos ?? [];
     this.picker = new MediaPicker(this.items, config.slideshow?.shuffle !== false);
+    this.radar = new RadarSlides(config.slideshow?.radar);
+    this.generation = 0;
     this.timer = null;
   }
 
@@ -21,10 +24,13 @@ export class SlideshowMode {
     }
 
     this.emptyState.hidden = true;
+    this.radar.schedule();
     this.showNext();
   }
 
   stop() {
+    this.generation++;
+    this.radar.stop();
     window.clearTimeout(this.timer);
     this.timer = null;
   }
@@ -34,6 +40,16 @@ export class SlideshowMode {
   }
 
   showNext() {
+    this.generation++;
+    window.clearTimeout(this.timer);
+    this.radar.finish();
+    const radar = this.radar.take();
+    if (radar) {
+      showLayer(this.stage, radar, this.pickTransition());
+      this.timer = window.setTimeout(() => this.showNext(), this.config.slideshow.radar.duration_seconds * 1000);
+      return;
+    }
+
     const item = this.picker.next();
     if (!item) {
       return;
@@ -48,7 +64,9 @@ export class SlideshowMode {
   }
 
   async showPhoto(item) {
+    const generation = this.generation;
     const layer = document.createElement("div");
+    let image;
     const fit = this.config.slideshow?.image_fit ?? "smart-frame";
     const transition = this.pickTransition();
     layer.className = `layer fit-${fit}`;
@@ -66,10 +84,7 @@ export class SlideshowMode {
       foreground.decoding = "async";
 
       layer.append(background, foreground);
-      if (!(await waitForImage(foreground))) {
-        this.showNext();
-        return;
-      }
+      image = foreground;
     } else {
       const img = document.createElement("img");
       img.className = `single-photo fit-${fit}`;
@@ -77,10 +92,14 @@ export class SlideshowMode {
       img.alt = "";
       img.decoding = "async";
       layer.append(img);
-      if (!(await waitForImage(img))) {
-        this.showNext();
-        return;
-      }
+      image = img;
+    }
+
+    const loaded = await waitForImage(image);
+    if (this.generation !== generation) return;
+    if (!loaded) {
+      this.showNext();
+      return;
     }
 
     showLayer(this.stage, layer, transition);
@@ -101,8 +120,12 @@ export class SlideshowMode {
     video.muted = true;
     video.preload = "auto";
 
-    video.addEventListener("ended", () => this.showNext(), { once: true });
-    video.addEventListener("error", () => this.showNext(), { once: true });
+    const generation = this.generation;
+    const advance = () => {
+      if (generation === this.generation) this.showNext();
+    };
+    video.addEventListener("ended", advance, { once: true });
+    video.addEventListener("error", advance, { once: true });
     layer.append(video);
     showLayer(this.stage, layer, this.pickTransition());
     video.play().catch(() => {});

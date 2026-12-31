@@ -130,6 +130,77 @@ html.hide-cursor * {
   background: #050506;
 }
 
+.radar-slide {
+  background: #091520;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.radar-map {
+  position: relative;
+  width: min(100vw, 177.7778vh);
+  aspect-ratio: 16 / 9;
+}
+
+.radar-map canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.radar-base {
+  filter: grayscale(1) invert(1) contrast(.84) sepia(.55) saturate(2.4) hue-rotate(160deg);
+  opacity: .52;
+}
+
+.radar-map::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, transparent 49%, rgba(3, 11, 20, .54) 100%);
+}
+
+.radar-caption {
+  --accent: #81e8fa;
+  position: absolute;
+  top: clamp(16px, 3vh, 38px);
+  padding: .65em 1em;
+  max-width: 96vw;
+  border: 1px solid rgba(190, 225, 255, .24);
+  border-radius: 12px;
+  background: rgba(4, 17, 29, .94);
+  box-shadow: 0 6px 26px rgba(0, 0, 0, .33);
+  font-size: clamp(14px, 1.35vw, 32px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.radar-caption[data-kind="forecast"] { --accent: #ffd18b; }
+.radar-heading { display: flex; align-items: baseline; justify-content: center; gap: .7em; }
+.radar-heading span {
+  color: var(--accent);
+  font-size: .72em;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  min-width: 6.6em;
+}
+.radar-heading time { min-width: 7em; font-weight: 600; }
+.radar-track { display: flex; gap: 4px; margin: .45em 0; }
+.radar-track i { flex: 1; height: .2em; border-radius: 2px; opacity: .32; background: #81e8fa; }
+.radar-track .forecast { background: #ffd18b; }
+.radar-track .active { opacity: 1; box-shadow: 0 0 6px var(--accent); }
+.radar-credit { color: #c3d3e0; font-size: max(11px, .65em); }
+
+/* Use the opposite edge when the frame puts weather at the top. */
+.kiosk-shell:has(:is(.top-left, .top-right) .weather-widget) .radar-caption {
+  top: auto;
+  bottom: calc(clamp(16px, 3vh, 38px) + var(--radar-rail, 0px));
+}
+.kiosk-shell:has(.has-traffic-rail) { --radar-rail: var(--traffic-rail-height); }
+
 .empty-state {
   position: fixed;
   left: 50%;
@@ -208,7 +279,7 @@ html.hide-cursor * {
   backdrop-filter: blur(8px);
 }
 
-.widget-layer { --traffic-rail-height: clamp(136px, 15vh, 230px); }
+.kiosk-shell { --traffic-rail-height: clamp(136px, 15vh, 230px); }
 .widget-zone.bottom {
   left: 0;
   right: 0;
@@ -260,14 +331,14 @@ html.hide-cursor * {
 .traffic-footer > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .traffic-error [data-status], .traffic-detail small.is-stale { color: #ffd38b; }
 @media (max-width: 1100px) {
-  .widget-layer { --traffic-rail-height: 180px; }
+  .kiosk-shell { --traffic-rail-height: 180px; }
   .traffic-heading { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .traffic-rate, .traffic-detail { gap: 2px 8px; }
   .traffic-health { grid-column: 1; grid-row: 2; }
   .traffic-direction { grid-row: span 2; }
 }
 @media (max-width: 650px) {
-  .widget-layer { --traffic-rail-height: 190px; }
+  .kiosk-shell { --traffic-rail-height: 190px; }
   .traffic-heading { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; }
   .traffic-title { grid-column: 1; grid-row: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 9px; }
   .traffic-health { grid-column: 2; grid-row: 1; text-align: right; }
