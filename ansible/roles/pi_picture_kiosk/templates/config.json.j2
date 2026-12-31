@@ -35,7 +35,11 @@
       "enabled": {{ frame_radar_enabled | default(true) | bool | lower }},
       "state": {{ frame_radar_state | default('KS') | tojson }},
       "interval_seconds": {{ frame_radar_interval_seconds | default(180) | int }},
-      "duration_seconds": {{ frame_radar_duration_seconds | default(40) | int }}
+      "duration_seconds": {{ frame_radar_duration_seconds | default(40) | int }},
+      "history_minutes": {{ frame_radar_history_minutes | default(180) | int(180) }},
+      "forecast_minutes": {{ frame_radar_forecast_minutes | default(180) | int(180) }},
+      "history_step_minutes": {{ frame_radar_history_step_minutes | default(15) | int(15) }},
+      "forecast_step_minutes": {{ frame_radar_forecast_step_minutes | default(15) | int(15) }}
     },
     "transition_effects": {
       "enabled": true,

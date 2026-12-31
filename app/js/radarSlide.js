@@ -64,7 +64,7 @@ function drawLabels(canvas, data) {
   }
 }
 
-function animate(data, frames) {
+function animate(data, frames, durationSeconds) {
   const layer = document.createElement("div");
   layer.className = "layer radar-slide";
   layer.innerHTML = `
@@ -90,6 +90,11 @@ function animate(data, frames) {
     track.append(tick);
     return tick;
   });
+  // Keep the longer pause on the latest scan. Speed up short slots just
+  // enough for a full pass, leaving some time for drawing on the Pi.
+  const delays = frames.map((frame, index) =>
+    frame.time === data.latest ? 2200 : index === frames.length - 1 ? 1500 : 900);
+  const scale = Math.min(1, durationSeconds * 900 / delays.reduce((total, delay) => total + delay, 0));
   let timer;
   function draw(index) {
     const frame = frames[index];
@@ -112,7 +117,7 @@ function animate(data, frames) {
     ticks.forEach((tick, i) => tick.classList.toggle("active", i === index));
     if (frames.length > 1) {
       const next = (index + 1) % frames.length;
-      timer = window.setTimeout(() => draw(next), latest ? 2200 : next === 0 ? 1500 : 900);
+      timer = window.setTimeout(() => draw(next), delays[index] * scale);
     }
   }
   draw(0);
@@ -154,7 +159,7 @@ export class RadarSlides {
       return null;
     }
     try {
-      this.animation = animate(data, frames);
+      this.animation = animate(data, frames, this.settings.duration_seconds);
       this.active = data;
       return this.animation.layer;
     } catch {

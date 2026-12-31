@@ -66,12 +66,12 @@ export function radarSources(region, fetchImpl, signal) {
   }
 
   async function modelRun(lead) {
-    const url = IEM + "/data/gis/images/4326/hrrr/refd_" + lead + ".json";
+    const url = IEM + "/data/gis/images/4326/hrrr/refd_" + String(lead).padStart(4, "0") + ".json";
     const metadata = JSON.parse((await read(url, 4096)).toString());
     const run = Date.parse(metadata.model_init_utc);
     if (!Number.isFinite(run) || run % (60 * MINUTE) !== 0 ||
-        metadata.forecast_minute !== Number(lead) ||
-        Date.parse(metadata.model_forecast_utc) !== run + Number(lead) * MINUTE) {
+        metadata.forecast_minute !== lead ||
+        Date.parse(metadata.model_forecast_utc) !== run + lead * MINUTE) {
       throw new Error("Invalid model timing");
     }
     return run;
@@ -85,13 +85,12 @@ export function radarSources(region, fetchImpl, signal) {
     cloudTimes: () => times(CLOUDS, CLOUD_LAYER),
     radar: time => image(RADAR, region.radarLayer, time),
     cloud: time => image(CLOUDS, CLOUD_LAYER, time, 640),
-    latestRun: () => modelRun("1080"),
+    modelRun,
     async forecast(run, valid) {
-      // IEM's WMS layer names are lead minutes relative to a moving run.
-      // Discard the image if the provider rolls over while we fetch it.
-      const lead = String((valid - run) / MINUTE).padStart(4, "0");
-      if (await modelRun(lead) !== run) return null;
-      const data = await image(IEM + "/cgi-bin/wms/hrrr/refd.cgi", "refd_" + lead);
+      // The planner checked this lead before download. IEM's WMS layers
+      // move between runs, so check again before accepting the pixels.
+      const lead = (valid - run) / MINUTE;
+      const data = await image(IEM + "/cgi-bin/wms/hrrr/refd.cgi", "refd_" + String(lead).padStart(4, "0"));
       return await modelRun(lead) === run ? data : null;
     }
   };

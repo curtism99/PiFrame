@@ -53,6 +53,10 @@ frame_radar_enabled: true
 frame_radar_state: "KS"
 frame_radar_interval_seconds: 180
 frame_radar_duration_seconds: 40
+frame_radar_history_minutes: 180
+frame_radar_forecast_minutes: 180
+frame_radar_history_step_minutes: 15
+frame_radar_forecast_step_minutes: 15
 
 frame_weather_enabled: true
 frame_weather_position: "top-right"

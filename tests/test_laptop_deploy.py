@@ -26,11 +26,17 @@ class LaptopDeploymentTests(unittest.TestCase):
 
     def test_radar_slideshow_defaults_and_per_frame_overrides(self):
         default = json.loads(self.render("config.json.j2"))["slideshow"]["radar"]
-        self.assertEqual(default, {"enabled": True, "state": "KS", "interval_seconds": 180, "duration_seconds": 40})
+        self.assertEqual(default, {"enabled": True, "state": "KS", "interval_seconds": 180, "duration_seconds": 40,
+                                   "history_minutes": 180, "forecast_minutes": 180,
+                                   "history_step_minutes": 15, "forecast_step_minutes": 15})
         custom = json.loads(self.render("config.json.j2", frame_radar_enabled=False, frame_radar_state="OR",
-                                        frame_radar_interval_seconds=240, frame_radar_duration_seconds=25))
+                                        frame_radar_interval_seconds=240, frame_radar_duration_seconds=25,
+                                        frame_radar_history_minutes=120, frame_radar_forecast_minutes=60,
+                                        frame_radar_history_step_minutes=10, frame_radar_forecast_step_minutes=30))
         self.assertEqual(custom["slideshow"]["radar"],
-                         {"enabled": False, "state": "OR", "interval_seconds": 240, "duration_seconds": 25})
+                         {"enabled": False, "state": "OR", "interval_seconds": 240, "duration_seconds": 25,
+                          "history_minutes": 120, "forecast_minutes": 60,
+                          "history_step_minutes": 10, "forecast_step_minutes": 30})
 
     def run_desktop(self, outputs, fail_external=False, preferred="auto", existing=False,
                     display_state=None, fail_preferred=False):

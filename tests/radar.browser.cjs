@@ -30,11 +30,12 @@ const { chromium } = require(process.env.PIFRAME_PLAYWRIGHT_MODULE || "playwrigh
     requests++;
     if (offline) return res.status(204).end();
     const { name, outline, places } = radarRegion("KS");
-    res.json({ state: name, outline, places, base: "base.png", latest: start, expires: start + 1200000, frames: [
-      { time: start - 600000, kind: "observed", file: "history.png", cloud: "cloud.png" },
-      { time: start, kind: "observed", file: "latest.png" },
-      { time: start + 900000, kind: "forecast", file: "forecast.png" }
-    ] });
+    const frames = Array.from({ length: 25 }, (_, i) => ({
+      time: start + (i - 12) * 900000,
+      kind: i <= 12 ? "observed" : "forecast",
+      file: `scan-${i}.png`, cloud: i <= 12 ? `cloud-${i}.png` : null
+    }));
+    res.json({ state: name, outline, places, base: "base.png", latest: start, expires: start + 1200000, frames });
   });
   app.get("/api/radar/:file", (req, res) => res.type("png").send(Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")));
@@ -75,14 +76,25 @@ const { chromium } = require(process.env.PIFRAME_PLAYWRIGHT_MODULE || "playwrigh
     await page.clock.fastForward(20000);
     await page.clock.runFor(250);
     const caption = page.locator("#stage .radar-slide.is-visible .radar-heading");
+    const displayedTime = async () => Date.parse(await caption.locator("time").getAttribute("datetime"));
+    assert.equal(await page.locator(".radar-track i").count(), 25);
+    assert.equal(await displayedTime(), start - 180 * 60000);
     assert.match(await caption.textContent(), /Kansas radarObserved/);
     assert.equal(await page.locator("#widget-layer .weather-widget:visible").count(), 1);
     assert.equal(await page.locator("#widget-layer .clock-widget:visible").count(), 1);
-    await page.clock.fastForward(900);
+    await page.clock.runFor(12 * 900 - 250);
     assert.match(await caption.textContent(), /Latest/);
-    await page.clock.fastForward(2200);
+    assert.equal(await displayedTime(), start);
+    await page.clock.runFor(2199);
+    assert.match(await caption.textContent(), /Latest/);
+    await page.clock.runFor(1);
     assert.match(await caption.textContent(), /Forecast/);
-    await page.clock.fastForward(36649);
+    assert.equal(await displayedTime(), start + 15 * 60000);
+    await page.clock.runFor(11 * 900);
+    assert.equal(await displayedTime(), start + 180 * 60000);
+    await page.clock.runFor(1500);
+    assert.equal(await displayedTime(), start - 180 * 60000);
+    await page.clock.fastForward(15599);
     assert.equal(await caption.count(), 1, "radar is still active at 39.999 seconds");
     await page.clock.fastForward(1);
     await waitFor(() => document.querySelector("#stage .layer:last-child .photo-fg"));
@@ -94,19 +106,22 @@ const { chromium } = require(process.env.PIFRAME_PLAYWRIGHT_MODULE || "playwrigh
     assert.equal(requests, 2, "the next slot is due 180 seconds after radar started");
     assert.equal(await page.locator(".radar-slide").count(), 0, "offline slot skipped");
     offline = false;
+    await page.evaluate(() => { window.mode.radar.settings.duration_seconds = 10; });
     for (let i = 0; i < 8; i++) await photoBoundary();
     await waitFor(() => window.mode.radar.ready);
     await page.clock.fastForward(20000);
     await page.clock.runFor(250);
     assert.equal(await caption.count(), 1);
+    await page.clock.runFor(8400);
+    assert.equal(await displayedTime(), start + 180 * 60000, "even a ten-second slot reaches the final forecast");
     state.effective_mode = "ambience";
-    await page.clock.fastForward(5000);
+    await page.clock.fastForward(1350);
     await waitFor(() => window.mode.radar.controller === null);
     await page.clock.fastForward(200000);
     assert.equal(await page.locator("#stage .layer").count(), 0);
     assert.equal(requests, 3, "switching modes cancels the next preload");
     assert.deepEqual(errors, []);
-    console.log("Radar timing, motion, widgets, playlist order, offline recovery and mode switch passed");
+    console.log("Six-hour radar loop, latest pause, 40s and 10s slots, widgets, photo order, offline recovery and mode switch passed");
   } finally {
     await browser?.close();
     server.close();

@@ -28,10 +28,10 @@ function image(width) {
   return new Response(bytes);
 }
 
-function fixture(state = "KS") {
+function fixture(state = "KS", settings = {}) {
   const env = { now: start, calls: [], fail: () => false, init: () => run };
   const region = radarRegion(state);
-  const scans = Array.from({ length: 18 }, (_, i) => start - (71 - i * 4) * MINUTE);
+  const scans = Array.from({ length: 91 }, (_, i) => start - (363 - i * 4) * MINUTE);
   const fetchImpl = async (input, options) => {
     const url = new URL(input);
     env.calls.push(url);
@@ -41,12 +41,13 @@ function fixture(state = "KS") {
     if (url.pathname.endsWith(".json")) {
       const lead = Number(url.pathname.match(/refd_(\d+)/)[1]);
       const init = env.init(lead);
-      return Response.json({ model_init_utc: iso(init), forecast_minute: lead, model_forecast_utc: iso(init + lead * MINUTE) });
+      return Response.json({ model_init_utc: iso(init), forecast_minute: lead,
+        model_forecast_utc: iso(init + lead * MINUTE), ...env.metadata?.(lead) });
     }
     const name = url.pathname.includes("satellite") ? "goes_longwave_imagery" : region.radarLayer;
     return new Response(capabilities(name, scans));
   };
-  env.service = createRadarService({ slideshow: { radar: { enabled: true, state } } }, {
+  env.service = createRadarService({ slideshow: { radar: { enabled: true, state, ...settings } } }, {
     now: () => env.now, fetchImpl
   });
   return env;
@@ -54,7 +55,8 @@ function fixture(state = "KS") {
 
 test("selects Kansas by default, validates 50 state maps and leaves old or malformed configs off", async () => {
   assert.deepEqual(radarConfig({ enabled: true }), {
-    enabled: true, state: "KS", interval_seconds: 180, duration_seconds: 40
+    enabled: true, state: "KS", interval_seconds: 180, duration_seconds: 40,
+    history_minutes: 180, forecast_minutes: 180, history_step_minutes: 15, forecast_step_minutes: 15
   });
   const codes = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
   for (const code of codes) {
@@ -74,6 +76,101 @@ test("selects Kansas by default, validates 50 state maps and leaves old or malfo
   }
 });
 
+test("normalizes bad settings and bounds both time windows and frame counts", async () => {
+  const bad = radarConfig({ history_minutes: -2, forecast_minutes: "all", history_step_minutes: 0, forecast_step_minutes: 1.2 });
+  assert.deepEqual(bad, radarConfig());
+  const dense = { history_minutes: 999, forecast_minutes: 999, history_step_minutes: 1, forecast_step_minutes: 1 };
+  const settings = radarConfig(dense);
+  assert.equal(settings.history_minutes, 360);
+  assert.equal(settings.forecast_minutes, 360);
+  assert.equal(settings.history_step_minutes, 20);
+  assert.equal(settings.forecast_step_minutes, 30);
+  const { frames } = await fixture("KS", dense).service.getTimeline();
+  assert.ok(frames.length <= 37);
+  assert.equal(radarConfig({ history_step_minutes: 7 }).history_step_minutes, 10);
+  assert.equal(radarConfig({ forecast_step_minutes: 17 }).forecast_step_minutes, 30);
+});
+
+test("custom history and forecast sampling are independent and respect boundaries", async () => {
+  const env = fixture("KS", {
+    history_minutes: 120, history_step_minutes: 10, forecast_minutes: 90, forecast_step_minutes: 30
+  });
+  const { frames, latest } = await env.service.getTimeline();
+  const history = frames.filter(f => f.kind === "observed");
+  assert.equal(history.length, 13);
+  assert.equal(history.at(-1).time, latest);
+  assert.ok(history.every(f => latest - f.time <= 120 * MINUTE));
+  assert.deepEqual(frames.filter(f => f.kind === "forecast").map(f => f.time),
+    [150, 180, 210].map(lead => run + lead * MINUTE));
+});
+
+test("zero windows leave the latest scan and avoid all forecast requests", async () => {
+  const env = fixture("KS", { history_minutes: 0, forecast_minutes: 0 });
+  const { frames, latest } = await env.service.getTimeline();
+  assert.deepEqual(frames.map(f => f.time), [latest]);
+  assert.ok(!env.calls.some(url => url.hostname.includes("iem.")));
+});
+
+test("a lagging 18-hour index cannot suppress or shift forecasts from a newer run", async () => {
+  const env = fixture();
+  env.init = lead => lead === 1080 ? run - 60 * MINUTE : run;
+  const { frames } = await env.service.getTimeline();
+  const forecasts = frames.filter(f => f.kind === "forecast");
+  assert.ok(forecasts.length >= 4);
+  assert.ok(forecasts.every(f => f.run === run && f.time > start));
+  assert.equal(forecasts[0].time, run + 135 * MINUTE);
+  assert.ok(env.calls.some(url => url.searchParams.get("layers") === "refd_0135"));
+});
+
+test("keeps the best-covered single run when individual forecast leads disagree", async () => {
+  const env = fixture();
+  env.init = lead => lead === 135 || lead === 1080 ? run - 60 * MINUTE : run;
+  const { frames } = await env.service.getTimeline();
+  const forecasts = frames.filter(f => f.kind === "forecast");
+  assert.ok(forecasts.length >= 3);
+  assert.ok(forecasts.every(f => f.run === run && f.time !== run + 135 * MINUTE));
+  assert.ok(!env.calls.some(url => url.searchParams.get("layers") === "refd_0135"));
+});
+
+test("chooses the newest equally complete run and revalidates after the cache interval", async () => {
+  const env = fixture("KS", { forecast_minutes: 60 });
+  const newer = run + 60 * MINUTE;
+  env.init = lead => lead <= 120 ? newer : run;
+  const first = await env.service.getTimeline();
+  assert.equal(first.frames.filter(f => f.run === newer).length, 4);
+  assert.equal(first.frames.filter(f => f.run === run).length, 0);
+  const metadataCount = () => env.calls.filter(url => url.pathname.endsWith(".json")).length;
+  const count = metadataCount();
+  env.now += 3 * MINUTE;
+  await env.service.getTimeline();
+  assert.equal(metadataCount(), count);
+  env.now += 7 * MINUTE;
+  await env.service.getTimeline();
+  assert.ok(metadataCount() > count);
+});
+
+test("inconsistent valid times are never displayed and a partial run can recover", async () => {
+  const env = fixture();
+  env.metadata = lead => lead === 135 ? { model_forecast_utc: iso(run + 195 * MINUTE) } : {};
+  const first = await env.service.getTimeline();
+  assert.equal(first.frames.filter(f => f.kind === "forecast").length, 11);
+  assert.ok(!first.frames.some(f => f.time === run + 135 * MINUTE));
+  env.metadata = null;
+  env.now += 3 * MINUTE;
+  const retry = await env.service.getTimeline();
+  assert.equal(retry.frames.filter(f => f.kind === "forecast").length, 12);
+});
+
+test("rejects old and future runs, with no dependency on the 18-hour index", async () => {
+  for (const init of [run - 3 * 60 * MINUTE, start + 56 * MINUTE, run]) {
+    const env = fixture();
+    env.init = () => init;
+    env.fail = url => url.pathname.endsWith("refd_1080.json");
+    const { frames } = await env.service.getTimeline();
+    assert.equal(frames.some(frame => frame.kind === "forecast"), init === run);
+  }
+});
+
 test("uses only advertised scan times from the selected layer, never future or stale scans", () => {
   const scans = [start - 60 * MINUTE, start, start + MINUTE];
   const xml = capabilities("other", [start - 1]) + capabilities("target", scans);
@@ -90,12 +187,14 @@ test("coalesces clients, matches image extents, handles midnight, reuses scans a
   assert.deepEqual(first, second);
   assert.equal(first.state, "Kansas");
   assert.equal(first.latest, start - 3 * MINUTE);
-  assert.equal(first.frames.length, 11);
-  assert.ok(first.frames.slice(0, 7).every(f => f.cloud && f.kind === "observed" && f.time <= first.latest));
-  assert.ok(first.frames.slice(7).every(f => f.kind === "forecast" && f.run === run && f.time > start));
-  assert.equal(first.frames[7].time, run + 135 * MINUTE);
+  assert.equal(first.frames.length, 25);
+  assert.equal(first.frames[0].time, first.latest - 180 * MINUTE);
+  assert.ok(first.frames.slice(0, 13).every(f => f.cloud && f.kind === "observed" && f.time <= first.latest));
+  assert.ok(first.frames.slice(13).every(f => f.kind === "forecast" && f.run === run && f.time > start));
+  assert.deepEqual(first.frames.slice(13).map(f => f.time),
+    Array.from({ length: 12 }, (_, i) => run + (135 + 15 * i) * MINUTE));
   assert.ok(first.frames.every((f, i) => service.getImage(f.file) && (!i || f.time > first.frames[i - 1].time)));
-  assert.equal(calls.filter(url => url.searchParams.get("layers") === "conus_base_reflectivity_mosaic").length, 7);
+  assert.equal(calls.filter(url => url.searchParams.get("layers") === "conus_base_reflectivity_mosaic").length, 13);
   const images = () => calls.filter(url => url.searchParams.has("bbox"));
   assert.ok(images().every(url => url.searchParams.get("bbox") === radarRegion("KS").bbox));
   assert.ok(images().some(url => url.searchParams.get("layers") === "refd_0135"));
@@ -125,7 +224,7 @@ test("drops forecasts during model rollover and retains the local map if clouds 
   const data = await env.service.getTimeline();
   assert.equal(data.base, null);
   assert.ok(data.outline && data.places.length);
-  assert.equal(data.frames.length, 7);
+  assert.equal(data.frames.length, 13);
   assert.ok(data.frames.every(f => f.kind === "observed" && !f.cloud));
 });
 

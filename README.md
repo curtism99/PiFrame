@@ -150,7 +150,11 @@ in the active configuration, restart the kiosk service and reload the display.
   "enabled": true,
   "state": "KS",
   "interval_seconds": 180,
-  "duration_seconds": 40
+  "duration_seconds": 40,
+  "history_minutes": 180,
+  "forecast_minutes": 180,
+  "history_step_minutes": 15,
+  "forecast_step_minutes": 15
 }
 ```
 
@@ -163,11 +167,31 @@ slide change. The first map appears after one interval. Intervals are limited
 to 60–86400 seconds and durations to 10–300 seconds with at least 20 seconds
 left for local media.
 
-Each loop shows about an hour of [NOAA nowCOAST](https://www.nauticalcharts.noaa.gov/learn/nowcoast.html)
-radar observations and nearby GOES infrared cloud images when available.
-**Latest** pauses on the newest radar scan. **Forecast** shows simulated radar
-from the [NOAA HRRR model via Iowa State](https://iem.weather.im/GIS/model.phtml)
-at 15-minute steps for roughly the next hour. Times use the kiosk's time zone.
+An enabled frame defaults to three hours of history and three hours of forecasts
+at 15-minute steps, including when updating an older four-setting configuration.
+The 40-second slot can show all 25 frames and repeat. Shorter slots speed up
+the animation if necessary. The pause on **Latest** marks the newest radar scan.
+
+| JSON setting | Ansible variable | Effect |
+| --- | --- | --- |
+| `history_minutes` | `frame_radar_history_minutes` | Minutes before the latest scan. Zero keeps only the latest observation. |
+| `forecast_minutes` | `frame_radar_forecast_minutes` | Minutes ahead of the current time. Zero disables model requests. |
+| `history_step_minutes` | `frame_radar_history_step_minutes` | Spacing between historical samples, rounded up to a multiple of 5 minutes. |
+| `forecast_step_minutes` | `frame_radar_forecast_step_minutes` | Spacing between forecast samples, rounded up to a multiple of 15 minutes. |
+
+Use whole minutes. Each window is capped at 360 minutes. To limit memory use,
+the server increases the step if needed to fit at most 18 samples on either
+side of the latest scan. Check `slideshow.radar` in `/api/config` for the
+effective values. To approximate the original shorter loop, use 60 minutes
+in each direction with 10-minute history and 15-minute forecast steps.
+
+The map shows [NOAA nowCOAST](https://www.nauticalcharts.noaa.gov/learn/nowcoast.html)
+radar observations with nearby GOES infrared cloud images when available.
+**Forecast** shows simulated radar from the
+[NOAA HRRR model via Iowa State](https://iem.weather.im/GIS/model.phtml).
+PiFrame selects the model run covering the most requested times and prefers
+the newest run on ties. It skips missing or inconsistent images, so a loop
+may contain fewer frames. Times use the kiosk's time zone.
 Cloud imagery is observational only. Alaska and Hawaii use regional radar
 without the continental forecast. Alaska also omits the GOES layer. The map
 focuses on the main Hawaiian islands and Alaska's radar coverage is partial.

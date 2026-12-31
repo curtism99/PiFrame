@@ -34,7 +34,11 @@
       "enabled": true,
       "state": "KS",
       "interval_seconds": 180,
-      "duration_seconds": 40
+      "duration_seconds": 60,
+      "history_minutes": 360,
+      "forecast_minutes": 360,
+      "history_step_minutes": 30,
+      "forecast_step_minutes": 30
     },
     "transition_effects": {
       "enabled": true,
